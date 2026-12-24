@@ -1,0 +1,10 @@
+spring:
+  application:
+    name: wallet-ledger
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5434/wallet}
+    username: ${DB_USER:wallet}
+    password: ${DB_PASSWORD:wallet}
+  mvc:
+    problemdetails:
+      enabled: true
