@@ -28,6 +28,7 @@ public class LedgerService {
         this.wallets = wallets;
     }
 
+    /** Credits money the bank has already confirmed. Joins the caller's transaction. */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Result deposit(String idempotencyKey, UUID walletId, long amount, String currency) {
         requireCurrency(walletId, currency);

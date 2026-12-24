@@ -1,0 +1,3 @@
+# Used by `mvn spring-boot:run`. Starts the fake bank inside the app.
+bank:
+  url: http://localhost:8090

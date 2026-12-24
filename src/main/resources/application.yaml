@@ -8,3 +8,14 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+
+bank:
+  url: ${BANK_URL}
+  timeout: 2s
+
+payments:
+  max-attempts: 8
+  backoff: 1s
+  max-backoff: 1m
+  # Must be longer than bank.timeout, or a payment could be picked up while it is still being processed.
+  lease: 30s

@@ -1,6 +1,7 @@
 package dev.walletledger;
 
 import com.jayway.jsonpath.JsonPath;
+import dev.walletledger.payment.PaymentWorkers;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
@@ -19,12 +20,14 @@ class ApiTest extends IntegrationTest {
 
     @Autowired
     MockMvc mvc;
+    @Autowired
+    PaymentWorkers workers;
 
     @Test
     void depositTransferAndReadHistory() throws Exception {
         var alice = wallet("INR");
         var bob = wallet("INR");
-        deposit(alice, key(), 500).andExpect(status().isCreated());
+        fund(alice, 500);
         transfer(key(), alice, bob, 200, "INR").andExpect(status().isCreated())
                 .andExpect(header().string("Idempotent-Replayed", "false"));
 
@@ -37,17 +40,41 @@ class ApiTest extends IntegrationTest {
     }
 
     @Test
-    void repeatedKeyReplaysAndChangedRequestConflicts() throws Exception {
+    void depositIsAcceptedThenCredited() throws Exception {
         var alice = wallet("INR");
         var key = key();
-        var first = deposit(alice, key, 500).andReturn().getResponse().getContentAsString();
+        var location = deposit(alice, key, 500).andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andReturn().getResponse().getHeader("Location");
+        mvc.perform(get("/wallets/{id}", alice)).andExpect(jsonPath("$.balance").value(0));
 
-        deposit(alice, key, 500).andExpect(status().isCreated())
+        workers.runDue();
+
+        mvc.perform(get(location)).andExpect(jsonPath("$.status").value("COMPLETED"));
+        mvc.perform(get("/wallets/{id}", alice)).andExpect(jsonPath("$.balance").value(500));
+        deposit(alice, key, 500).andExpect(status().isAccepted())
                 .andExpect(header().string("Idempotent-Replayed", "true"))
-                .andExpect(jsonPath("$.id").value(JsonPath.<String>read(first, "$.id")));
+                .andExpect(jsonPath("$.status").value("COMPLETED"));
         deposit(alice, key, 501).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
+        workers.runDue();
         mvc.perform(get("/wallets/{id}", alice)).andExpect(jsonPath("$.balance").value(500));
+    }
+
+    @Test
+    void repeatedTransferReplaysAndChangedRequestConflicts() throws Exception {
+        var alice = wallet("INR");
+        var bob = wallet("INR");
+        fund(alice, 500);
+        var key = key();
+        var first = transfer(key, alice, bob, 200, "INR").andReturn().getResponse().getContentAsString();
+
+        transfer(key, alice, bob, 200, "INR").andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.id").value(JsonPath.<String>read(first, "$.id")));
+        transfer(key, alice, bob, 201, "INR").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
+        mvc.perform(get("/wallets/{id}", bob)).andExpect(jsonPath("$.balance").value(200));
     }
 
     @Test
@@ -64,6 +91,10 @@ class ApiTest extends IntegrationTest {
         deposit(inr, key(), 0).andExpect(status().isBadRequest());
         deposit(inr, key(), -5).andExpect(status().isBadRequest());
         deposit(inr, " ", 5).andExpect(status().isBadRequest());
+        deposit(usd, key(), 5).andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("CURRENCY_MISMATCH"));
+        transfer("payment:" + key(), inr, usd, 1, "INR").andExpect(status().isBadRequest());
+        mvc.perform(get("/payments/{id}", UUID.randomUUID())).andExpect(status().isNotFound());
         mvc.perform(post("/wallets/{id}/deposits", inr).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"amount\":5,\"currency\":\"INR\"}")).andExpect(status().isBadRequest());
         mvc.perform(post("/wallets").contentType(MediaType.APPLICATION_JSON)
@@ -83,6 +114,11 @@ class ApiTest extends IntegrationTest {
                         .content("{\"owner\":\"test\",\"currency\":\"%s\"}".formatted(currency)))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         return JsonPath.read(body, "$.id");
+    }
+
+    private void fund(String wallet, long amount) throws Exception {
+        deposit(wallet, key(), amount).andExpect(status().isAccepted());
+        workers.runDue();
     }
 
     private ResultActions deposit(String wallet, String key, long amount) throws Exception {

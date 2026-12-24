@@ -30,20 +30,13 @@ import java.util.UUID;
 @RestController
 class WalletController {
 
-    private static final long MAX_AMOUNT = 1_000_000_000_000L;
-    private static final String CURRENCY = "[A-Z]{3}";
-
     record CreateWallet(@NotBlank @Size(max = 100) String owner,
-                        @NotNull @Pattern(regexp = CURRENCY) String currency) {
-    }
-
-    record Deposit(@NotNull @Positive @Max(MAX_AMOUNT) Long amount,
-                   @NotNull @Pattern(regexp = CURRENCY) String currency) {
+                        @NotNull @Pattern(regexp = ApiRules.CURRENCY) String currency) {
     }
 
     record Transfer(@NotNull UUID fromWalletId, @NotNull UUID toWalletId,
-                    @NotNull @Positive @Max(MAX_AMOUNT) Long amount,
-                    @NotNull @Pattern(regexp = CURRENCY) String currency) {
+                    @NotNull @Positive @Max(ApiRules.MAX_AMOUNT) Long amount,
+                    @NotNull @Pattern(regexp = ApiRules.CURRENCY) String currency) {
     }
 
     private final WalletService wallets;
@@ -72,22 +65,12 @@ class WalletController {
         return ledger.entries(id, before, limit);
     }
 
-    @PostMapping("/wallets/{id}/deposits")
-    ResponseEntity<LedgerTransaction> deposit(
-            @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 100) String key,
-            @PathVariable UUID id, @Valid @RequestBody Deposit request) {
-        return respond(ledger.deposit(key, id, request.amount(), request.currency()));
-    }
-
     @PostMapping("/transfers")
     ResponseEntity<LedgerTransaction> transfer(
-            @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 100) String key,
+            @RequestHeader("Idempotency-Key") @Pattern(regexp = ApiRules.KEY) String key,
             @Valid @RequestBody Transfer request) {
-        return respond(ledger.transfer(key, request.fromWalletId(), request.toWalletId(),
-                request.amount(), request.currency()));
-    }
-
-    private static ResponseEntity<LedgerTransaction> respond(LedgerService.Result result) {
+        var result = ledger.transfer(key, request.fromWalletId(), request.toWalletId(),
+                request.amount(), request.currency());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .header("Idempotent-Replayed", String.valueOf(result.replayed()))
                 .body(result.transaction());
