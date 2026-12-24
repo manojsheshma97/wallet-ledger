@@ -1,6 +1,8 @@
 package dev.walletledger.payment;
 
 import dev.walletledger.ApiException;
+import dev.walletledger.event.Outbox;
+import dev.walletledger.event.WalletEvent.DepositStopped;
 import dev.walletledger.ledger.LedgerService;
 import dev.walletledger.payment.Payment.Status;
 import dev.walletledger.wallet.WalletService;
@@ -28,12 +30,15 @@ public class PaymentService {
     private final WalletService wallets;
     private final LedgerService ledger;
     private final PaymentProperties properties;
+    private final Outbox outbox;
 
-    PaymentService(JdbcClient jdbc, WalletService wallets, LedgerService ledger, PaymentProperties properties) {
+    PaymentService(JdbcClient jdbc, WalletService wallets, LedgerService ledger, PaymentProperties properties,
+                   Outbox outbox) {
         this.jdbc = jdbc;
         this.wallets = wallets;
         this.ledger = ledger;
         this.properties = properties;
+        this.outbox = outbox;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -114,19 +119,24 @@ public class PaymentService {
         }
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     void fail(Payment claimed, String reason) {
-        jdbc.sql("""
+        int updated = jdbc.sql("""
                         UPDATE payments SET status = 'FAILED', failure_reason = :reason, updated_at = now()
                         WHERE id = :id AND status = 'PROCESSING' AND attempts = :attempts""")
                 .param("reason", reason)
                 .param("id", claimed.id()).param("attempts", claimed.attempts())
                 .update();
+        if (updated == 1) {
+            outbox.depositFailed(claimed.walletId(), stopped(claimed, reason));
+        }
     }
 
     /** The bank gave no clear answer. Never FAILED: it may have taken the money before the reply was lost. */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     void retryLater(Payment claimed) {
         var next = claimed.attempts() >= properties.maxAttempts() ? Status.NEEDS_REVIEW : Status.PENDING;
-        jdbc.sql("""
+        int updated = jdbc.sql("""
                         UPDATE payments SET status = :status, updated_at = now(),
                             next_attempt_at = now() + :delay * interval '1 millisecond'
                         WHERE id = :id AND status = 'PROCESSING' AND attempts = :attempts""")
@@ -134,6 +144,13 @@ public class PaymentService {
                 .param("delay", properties.delayAfter(claimed.attempts()).toMillis())
                 .param("id", claimed.id()).param("attempts", claimed.attempts())
                 .update();
+        if (updated == 1 && next == Status.NEEDS_REVIEW) {
+            outbox.depositNeedsReview(claimed.walletId(), stopped(claimed, null));
+        }
+    }
+
+    private static DepositStopped stopped(Payment payment, String reason) {
+        return new DepositStopped(payment.id(), payment.amount(), payment.currency(), reason);
     }
 
     /** Gives a payment one more attempt. Safe because the bank charges a payment id at most once. */

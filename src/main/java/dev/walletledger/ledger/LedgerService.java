@@ -1,6 +1,8 @@
 package dev.walletledger.ledger;
 
 import dev.walletledger.ApiException;
+import dev.walletledger.event.Outbox;
+import dev.walletledger.event.WalletEvent.BalanceChanged;
 import dev.walletledger.ledger.LedgerTransaction.Type;
 import dev.walletledger.wallet.WalletService;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -26,11 +28,13 @@ public class LedgerService {
     private final JdbcClient jdbc;
     private final WalletService wallets;
     private final LimitProperties limits;
+    private final Outbox outbox;
 
-    LedgerService(JdbcClient jdbc, WalletService wallets, LimitProperties limits) {
+    LedgerService(JdbcClient jdbc, WalletService wallets, LimitProperties limits, Outbox outbox) {
         this.jdbc = jdbc;
         this.wallets = wallets;
         this.limits = limits;
+        this.outbox = outbox;
     }
 
     /** Credits money the bank has already confirmed. Joins the caller's transaction. */
@@ -138,8 +142,8 @@ public class LedgerService {
         if (type == Type.TRANSFER || type == Type.WITHDRAWAL) {
             checkLimits(id, from, amount);
         }
-        applyEntry(id, from, -amount, Math.subtractExact(balances.get(from), amount));
-        applyEntry(id, to, amount, Math.addExact(balances.get(to), amount));
+        applyEntry(transaction, from, -amount, Math.subtractExact(balances.get(from), amount));
+        applyEntry(transaction, to, amount, Math.addExact(balances.get(to), amount));
         return new Result(transaction, false);
     }
 
@@ -180,16 +184,25 @@ public class LedgerService {
         return balances;
     }
 
-    private void applyEntry(UUID transactionId, UUID accountId, long amount, long balanceAfter) {
+    private void applyEntry(LedgerTransaction transaction, UUID accountId, long amount, long balanceAfter) {
         jdbc.sql("UPDATE accounts SET balance = :balance WHERE id = :id")
                 .param("balance", balanceAfter).param("id", accountId)
                 .update();
         jdbc.sql("""
                         INSERT INTO ledger_entries (transaction_id, account_id, amount, balance_after)
                         VALUES (:transaction, :account, :amount, :balance)""")
-                .param("transaction", transactionId).param("account", accountId)
+                .param("transaction", transaction.id()).param("account", accountId)
                 .param("amount", amount).param("balance", balanceAfter)
                 .update();
+        boolean external = switch (transaction.type()) {
+            case DEPOSIT -> accountId.equals(transaction.fromAccountId());
+            case WITHDRAWAL -> accountId.equals(transaction.toAccountId());
+            case TRANSFER, REVERSAL -> false;
+        };
+        if (!external) {
+            outbox.balanceChanged(accountId, new BalanceChanged(transaction.id(), transaction.type().name(),
+                    amount, balanceAfter, transaction.currency()));
+        }
     }
 
     private LedgerTransaction findByKey(String key) {

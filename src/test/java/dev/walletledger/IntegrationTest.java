@@ -21,7 +21,8 @@ import java.io.UncheckedIOException;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(properties = {
-        "payments.scheduler-enabled=false", // tests call the worker themselves
+        "payments.scheduler-enabled=false", // tests call the worker and the publisher themselves
+        "events.scheduler-enabled=false",
         "payments.max-attempts=3",
         "payments.backoff=1h",
         "payments.max-backoff=1h",
@@ -60,6 +61,7 @@ public abstract class IntegrationTest {
         BANK.setMode(FakeBank.Mode.UP);
         breaker.reset();
         jdbc.sql("DELETE FROM payments").update();
+        jdbc.sql("DELETE FROM outbox").update();
     }
 
     /** Whatever a test did, the books must still agree. */

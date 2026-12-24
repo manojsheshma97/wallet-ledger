@@ -1,11 +1,36 @@
 # Wallet and ledger service
 
-Wallets backed by a double-entry ledger, with deposits collected through a bank that is allowed to fail. Built with Java, Spring Boot and PostgreSQL, with a small web page to use it.
+Wallets backed by a double-entry ledger, with deposits collected through a bank that is allowed to fail. Built with Java, Spring Boot, PostgreSQL and Kafka, with a small web page to use it.
 
 - Add money, send it, withdraw it and undo a transfer
 - Limits per payment and per day
 - Follow deposits while the bank is slow or down
 - See the full history of a wallet, and close it when it is empty
+- Tell other services about every balance change through Kafka
+
+## Design
+
+```mermaid
+flowchart LR
+    caller[Web page or API caller] --> api[API]
+    api -->|transfer, withdraw, undo| ledger[Ledger service]
+    api -->|start a deposit| payments[Payment service]
+    worker[Payment worker] -->|claim, then record the result| payments
+    worker -->|charge, through a circuit breaker| bank[Bank]
+    payments -->|credit once the bank approves| ledger
+    subgraph db [PostgreSQL]
+        books[(Accounts and entries)]
+        queue[(Payments)]
+        outbox[(Outbox)]
+    end
+    ledger --> books
+    ledger -->|same transaction| outbox
+    payments --> queue
+    payments -->|same transaction| outbox
+    outbox --> publisher[Outbox publisher]
+    publisher -->|one Kafka transaction per batch| kafka[[Kafka: wallet-events]]
+    kafka --> others[Other services]
+```
 
 ## Run
 
@@ -37,7 +62,7 @@ curl -X PUT http://localhost:8090/mode/DOWN
 mvn test
 ```
 
-The tests start their own PostgreSQL in Docker, so nothing else needs to be running.
+The tests start their own PostgreSQL and Kafka in Docker, so nothing else needs to be running. GitHub runs them on every push to `main` and every pull request.
 
 ## API
 
@@ -79,6 +104,24 @@ stateDiagram-v2
 
 PostgreSQL refuses any other change of state.
 
+## Events
+
+These are published to the Kafka topic `wallet-events`, keyed by wallet id. Set `KAFKA_URL` to use another Kafka. To watch it locally:
+
+```bash
+docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic wallet-events --from-beginning --isolation-level read_committed
+```
+
+| `type` | When | `data` |
+| --- | --- | --- |
+| `balance.changed` | Money entered or left a wallet | `transactionId`, `transactionType`, `amount` (negative when it left), `balanceAfter`, `currency` |
+| `deposit.failed` | The bank declined | `paymentId`, `amount`, `currency`, `reason` |
+| `deposit.needs-review` | Retries ran out with the outcome unknown | `paymentId`, `amount`, `currency` |
+
+Each event also has an `id`, `walletId` and `occurredAt`. Names and notes are never included. A transfer makes two events, one for each wallet.
+
+Readers should use `read_committed` and skip an `id` they have already handled, because an event can arrive twice.
+
 ## How it stays correct
 
 - **Double entry.** Each transaction writes entries that add up to zero. PostgreSQL checks this at commit and refuses changes to past entries.
@@ -89,6 +132,8 @@ PostgreSQL refuses any other change of state.
 - **Closed means closed.** A wallet closes only when it is empty and no deposit is under way. Locks stop money or a new deposit from arriving at the same moment.
 - **No answer is not a failure.** After a timeout the bank may already have the money. The payment is retried with the same reference, which the bank charges at most once. If retries run out it goes to `NEEDS_REVIEW`, never `FAILED`.
 - **Retries survive restarts.** They are stored in the database with exponential backoff and jitter. A worker holds a payment on a lease, so if it crashes another one takes over, and a late result from the first is ignored.
+- **No lost or invented events.** An event is saved in the same transaction as the money it describes, then sent to Kafka. If Kafka is down, money still moves and the events wait.
+- **Events stay in order for each wallet.** They are saved while the wallet is locked, and only one copy of the service sends at a time. A batch is one Kafka transaction, so a failure part-way shows readers nothing.
 - **Circuit breaker.** When half of recent bank calls fail, calls stop for 10 seconds, then two trial payments decide. Waiting payments do not lose attempts meanwhile.
 
 ## Current limits
@@ -99,8 +144,4 @@ PostgreSQL refuses any other change of state.
 - Each running copy of the service sends one payment at a time, so a slow bank slows the queue.
 - The bank must treat a repeated reference as the same charge. The fake one does, until it restarts.
 - All deposits in a currency lock the same external account, so they run one at a time.
-
-## Next
-
-- Kafka events through a transactional outbox
-- CI and a design diagram
+- Events start from when this feature was added. Older history is only in the ledger.

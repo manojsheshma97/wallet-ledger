@@ -1,9 +1,9 @@
 # Wallet and ledger service: notes for AI coding agents
 
-Java 27, Spring Boot 4.2, PostgreSQL, Flyway, plain SQL through `JdbcClient` (no JPA). See README.md for the API and how to run it.
+Java 27, Spring Boot 4.2, PostgreSQL, Flyway, plain SQL through `JdbcClient` (no JPA), Kafka through the plain `kafka-clients` producer. See README.md for the API and how to run it.
 
 ## Commands
-- Tests: `mvn test` (needs Docker; starts its own PostgreSQL)
+- Tests: `mvn test` (needs Docker; starts its own PostgreSQL and Kafka). CI runs the same command
 - Run: `docker compose up -d --wait`, then `mvn spring-boot:run`
 
 ## Rules that keep the money right
@@ -16,10 +16,18 @@ Java 27, Spring Boot 4.2, PostgreSQL, Flyway, plain SQL through `JdbcClient` (no
 - Every update of a claimed payment checks `status = 'PROCESSING' AND attempts = :attempts`, so a late worker cannot overwrite a newer one.
 - Ledger rows are append-only. Correct a mistake with a new transaction.
 - Once a migration is pushed, do not edit it. Add a new one.
-- Tests that touch money extend `IntegrationTest`, which checks the books after every test. The scheduler is off in tests: call the worker directly.
+- Tests that touch money extend `IntegrationTest`, which checks the books after every test. The schedulers are off in tests: call the worker or the publisher directly.
 - Limits and the closed check run in `LedgerService.post` after the rows are locked. Keep them there.
 - A reversal's key is `reversal:<transaction id>`. Callers cannot use keys with a colon.
 - Starting a deposit takes `FOR SHARE` on the wallet, which is what stops it from being closed meanwhile.
+
+## Events
+- Save events only through `Outbox`, in the same transaction as the change. Add balance events while the wallet row is locked, or its events can go out of order.
+- Only `OutboxPublisher` sends to Kafka. Keep its advisory lock (one sender at a time) and one Kafka transaction per batch.
+- Delete sent rows by id, never "up to the last id": a slower transaction can commit a lower id later.
+- Money must keep moving when Kafka is down. Never call Kafka from a request or the payment worker.
+- Do not switch to `spring.kafka.producer.transaction-id-prefix`: it adds a second transaction manager that can replace the database one.
+- Other services read these events, so only add fields. Never put owner names or notes in them.
 
 ## Web page
 - `src/main/resources/static`: plain HTML, CSS and JavaScript modules, no build step or framework.

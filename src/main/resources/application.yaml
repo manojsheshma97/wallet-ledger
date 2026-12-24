@@ -8,10 +8,19 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+  task:
+    scheduling:
+      pool:
+        size: 2 # so a Kafka outage does not hold up payments
 
 bank:
   url: ${BANK_URL}
   timeout: 2s
+
+events:
+  kafka-url: ${KAFKA_URL:localhost:9094}
+  topic: wallet-events
+  timeout: 10s
 
 # In minor units: 5000000 is 50,000.00
 limits:
