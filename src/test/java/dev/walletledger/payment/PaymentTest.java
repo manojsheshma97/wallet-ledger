@@ -198,6 +198,36 @@ class PaymentTest extends IntegrationTest {
                 .hasMessageContaining("details cannot change");
     }
 
+    @Test
+    void aWalletCannotCloseWhileADepositIsUnderWay() {
+        pay(500);
+        assertThatThrownBy(() -> wallets.close(wallet)).hasMessageContaining("has not finished");
+        worker.processNext();
+        assertThatThrownBy(() -> wallets.close(wallet)).hasMessageContaining("Move the money out");
+    }
+
+    @Test
+    void closingAndDepositingTogetherNeverStrandsMoney() throws Exception {
+        for (int round = 0; round < 10; round++) {
+            var id = wallets.create("test", "INR").id();
+            try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+                var closed = executor.submit(() -> succeeds(() -> wallets.close(id)));
+                var paid = executor.submit(() -> succeeds(
+                        () -> payments.create(UUID.randomUUID().toString(), id, 100, "INR")));
+                assertThat(closed.get()).isNotEqualTo(paid.get());
+            }
+        }
+    }
+
+    private static boolean succeeds(Runnable action) {
+        try {
+            action.run();
+            return true;
+        } catch (ApiException e) {
+            return false;
+        }
+    }
+
     private UUID pay(long amount) {
         return payments.create(UUID.randomUUID().toString(), wallet, amount, "INR").payment().id();
     }

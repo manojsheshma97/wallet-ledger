@@ -1,3 +1,6 @@
 # Used by `mvn spring-boot:run`. Starts the fake bank inside the app.
+server:
+  address: 127.0.0.1 # there is no sign-in, so do not answer other devices
+
 bank:
   url: http://localhost:8090

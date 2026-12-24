@@ -4,6 +4,7 @@ import dev.walletledger.payment.Payment;
 import dev.walletledger.payment.PaymentService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
@@ -13,9 +14,11 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.net.URI;
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -41,6 +44,13 @@ class PaymentController {
                 .location(URI.create("/payments/" + result.payment().id()))
                 .header("Idempotent-Replayed", String.valueOf(result.replayed()))
                 .body(result.payment());
+    }
+
+    @GetMapping("/payments")
+    List<Payment> list(@RequestParam(required = false) UUID walletId,
+                       @RequestParam(required = false) Payment.Status status,
+                       @RequestParam(defaultValue = "50") @Min(1) @Max(200) int limit) {
+        return payments.list(walletId, status, limit);
     }
 
     @GetMapping("/payments/{id}")

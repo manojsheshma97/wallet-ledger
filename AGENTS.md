@@ -17,6 +17,16 @@ Java 27, Spring Boot 4.2, PostgreSQL, Flyway, plain SQL through `JdbcClient` (no
 - Ledger rows are append-only. Correct a mistake with a new transaction.
 - Once a migration is pushed, do not edit it. Add a new one.
 - Tests that touch money extend `IntegrationTest`, which checks the books after every test. The scheduler is off in tests: call the worker directly.
+- Limits and the closed check run in `LedgerService.post` after the rows are locked. Keep them there.
+- A reversal's key is `reversal:<transaction id>`. Callers cannot use keys with a colon.
+- Starting a deposit takes `FOR SHARE` on the wallet, which is what stops it from being closed meanwhile.
+
+## Web page
+- `src/main/resources/static`: plain HTML, CSS and JavaScript modules, no build step or framework.
+- Apple style: system font, `#f5f5f7` or black page, rounded cards without outlines, blue accent, pill buttons, 44px targets. Check 375px wide, light and dark, keyboard focus and reduced motion.
+- Set server text with `textContent` or `append`, never `innerHTML`.
+- `formSheet` keeps one Idempotency-Key until the details change or the server gives a clear answer. Keep that when adding a form that moves money.
+- To try things without touching local data, create another database and start with `DB_URL=... SERVER_PORT=8088 mvn spring-boot:run`.
 
 ## Do not
-- Copy anything from `payment-app` or any employer code, names or designs.
+- Add employer code, names or designs.

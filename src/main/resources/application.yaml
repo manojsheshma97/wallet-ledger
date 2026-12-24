@@ -13,6 +13,11 @@ bank:
   url: ${BANK_URL}
   timeout: 2s
 
+# In minor units: 5000000 is 50,000.00
+limits:
+  per-payment: 5000000
+  per-day: 20000000
+
 payments:
   max-attempts: 8
   backoff: 1s

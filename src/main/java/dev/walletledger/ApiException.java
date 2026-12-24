@@ -25,6 +25,17 @@ public class ApiException extends ErrorResponseException {
         return new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, code, detail);
     }
 
+    /** @param limit in minor units, so callers can show it in their own format */
+    public static ApiException overLimit(String code, String detail, long limit) {
+        var exception = rejected(code, detail);
+        exception.getBody().setProperty("limit", limit);
+        return exception;
+    }
+
+    public static ApiException walletClosed(Object walletId) {
+        return rejected("WALLET_CLOSED", "Wallet " + walletId + " is closed");
+    }
+
     public static ApiException idempotencyConflict() {
         return new ApiException(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_REUSED",
                 "This Idempotency-Key was already used for a different request");

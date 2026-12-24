@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -35,8 +36,9 @@ public class PaymentService {
         this.properties = properties;
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Result create(String idempotencyKey, UUID walletId, long amount, String currency) {
-        var wallet = wallets.get(walletId);
+        var wallet = wallets.lockForDeposit(walletId);
         if (!wallet.currency().equals(currency)) {
             throw ApiException.rejected("CURRENCY_MISMATCH",
                     "Wallet " + walletId + " holds " + wallet.currency() + ", not " + currency);
@@ -55,6 +57,9 @@ public class PaymentService {
                 || !payment.currency().equals(currency)) {
             throw ApiException.idempotencyConflict();
         }
+        if (created == 1 && wallet.closedAt() != null) {
+            throw ApiException.walletClosed(walletId);
+        }
         return new Result(payment, created == 0);
     }
 
@@ -63,6 +68,18 @@ public class PaymentService {
                 .param("id", id)
                 .query(PaymentService::map).optional()
                 .orElseThrow(() -> ApiException.notFound("Payment " + id + " does not exist"));
+    }
+
+    /** Newest first. Null filters match everything. */
+    public List<Payment> list(UUID walletId, Status status, int limit) {
+        return jdbc.sql("""
+                        SELECT * FROM payments
+                        WHERE (CAST(:wallet AS uuid) IS NULL OR wallet_id = CAST(:wallet AS uuid))
+                          AND (CAST(:status AS text) IS NULL OR status = CAST(:status AS text))
+                        ORDER BY created_at DESC, id DESC LIMIT :limit""")
+                .param("wallet", walletId).param("status", status == null ? null : status.name())
+                .param("limit", limit)
+                .query(PaymentService::map).list();
     }
 
     /**

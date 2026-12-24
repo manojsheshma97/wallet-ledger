@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Wallet</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="app.css">
+<script src="app.js" type="module"></script>
+</head>
+<body>
+<header class="bar">
+  <nav aria-label="Main">
+    <a href="#/" data-tab="wallets">Wallets</a>
+    <a href="#/deposits" data-tab="deposits">Deposits</a>
+  </nav>
+</header>
+<main id="view" tabindex="-1"></main>
+<dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+<div id="toast" role="status"></div>
+</body>
+</html>

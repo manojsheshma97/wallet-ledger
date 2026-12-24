@@ -1,6 +1,11 @@
 # Wallet and ledger service
 
-Wallets backed by a double-entry ledger, with deposits collected through a bank that is allowed to fail. Built with Java, Spring Boot and PostgreSQL.
+Wallets backed by a double-entry ledger, with deposits collected through a bank that is allowed to fail. Built with Java, Spring Boot and PostgreSQL, with a small web page to use it.
+
+- Add money, send it, withdraw it and undo a transfer
+- Limits per payment and per day
+- Follow deposits while the bank is slow or down
+- See the full history of a wallet, and close it when it is empty
 
 ## Run
 
@@ -11,7 +16,7 @@ docker compose up -d --wait
 mvn spring-boot:run
 ```
 
-The API is then at `http://localhost:8080`, with a fake bank at `http://localhost:8090`. The fake bank only starts this way (the `local` profile). Anywhere else, set `BANK_URL`.
+Then open <http://localhost:8080>. The API is at the same address, with a fake bank at `http://localhost:8090`. The fake bank only starts this way (the `local` profile). Anywhere else, set `BANK_URL`. In this profile the app answers only your own computer, because there is no sign-in.
 
 ### Break the bank
 
@@ -41,14 +46,21 @@ Amounts are whole minor units: `50000` INR is ₹500.00.
 | Request | Purpose |
 | --- | --- |
 | `POST /wallets` | Create a wallet (`owner`, `currency`: INR, USD or EUR) |
+| `GET /wallets?before=&limit=` | Wallets, newest first |
 | `GET /wallets/{id}` | Balance |
 | `GET /wallets/{id}/entries?before=&limit=` | History, newest first |
 | `POST /wallets/{id}/deposits` | Start a deposit (`amount`, `currency`). Answers 202 with a payment |
+| `POST /wallets/{id}/withdrawals` | Take money out (`amount`, `currency`) |
+| `POST /wallets/{id}/close` | Close an empty wallet for good |
+| `GET /payments?walletId=&status=&limit=` | Deposits, newest first |
 | `GET /payments/{id}` | Payment status |
 | `POST /payments/{id}/retry` | Try a payment in `NEEDS_REVIEW` once more |
-| `POST /transfers` | Move money (`fromWalletId`, `toWalletId`, `amount`, `currency`) |
+| `POST /transfers` | Move money (`fromWalletId`, `toWalletId`, `amount`, `currency`, optional `note`) |
+| `POST /transactions/{id}/reversal` | Undo a transfer, once |
 
-Deposits and transfers need an `Idempotency-Key` header: up to 100 letters, digits, `-` or `_`.
+Deposits, withdrawals and transfers need an `Idempotency-Key` header: up to 100 letters, digits, `-` or `_`.
+
+A wallet can send up to 5000000 (50,000.00) at a time and 20000000 (200,000.00) a day, counting transfers and withdrawals. Days follow UTC. Change this under `limits` in `application.yaml`.
 
 ## Payment states
 
@@ -72,6 +84,9 @@ PostgreSQL refuses any other change of state.
 - **Double entry.** Each transaction writes entries that add up to zero. PostgreSQL checks this at commit and refuses changes to past entries.
 - **Idempotent transfers.** The key is a unique column on the transaction, so claiming the key and moving the money commit together. A repeat returns the original transaction with `Idempotent-Replayed: true`. The same key with different details gets a 409. A rejected request does not use up its key.
 - **Concurrency.** Both accounts are locked in id order, so opposite transfers cannot deadlock. A check constraint also stops any wallet going below zero.
+- **Undoing adds, never erases.** A reversal is a new transaction linked to the original. A unique column allows only one, and it needs the money to still be there.
+- **Limits hold under load.** The day's total is added up while the sender's row is locked, so payments sent together cannot slip past.
+- **Closed means closed.** A wallet closes only when it is empty and no deposit is under way. Locks stop money or a new deposit from arriving at the same moment.
 - **No answer is not a failure.** After a timeout the bank may already have the money. The payment is retried with the same reference, which the bank charges at most once. If retries run out it goes to `NEEDS_REVIEW`, never `FAILED`.
 - **Retries survive restarts.** They are stored in the database with exponential backoff and jitter. A worker holds a payment on a lease, so if it crashes another one takes over, and a late result from the first is ignored.
 - **Circuit breaker.** When half of recent bank calls fail, calls stop for 10 seconds, then two trial payments decide. Waiting payments do not lose attempts meanwhile.
@@ -79,6 +94,8 @@ PostgreSQL refuses any other change of state.
 ## Current limits
 
 - No authentication: anyone who can reach the service can move money.
+- A withdrawal settles the books at once. It does not send a payout through the bank.
+- Money cannot be converted between currencies, so transfers need two wallets in the same one.
 - Each running copy of the service sends one payment at a time, so a slow bank slows the queue.
 - The bank must treat a repeated reference as the same charge. The fake one does, until it restarts.
 - All deposits in a currency lock the same external account, so they run one at a time.

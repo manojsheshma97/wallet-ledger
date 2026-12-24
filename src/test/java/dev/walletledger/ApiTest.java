@@ -109,6 +109,77 @@ class ApiTest extends IntegrationTest {
         mvc.perform(get("/wallets/{id}", external)).andExpect(status().isNotFound());
     }
 
+    @Test
+    void withdrawReverseAndClose() throws Exception {
+        var alice = wallet("INR");
+        var bob = wallet("INR");
+        fund(alice, 500);
+        var sent = mvc.perform(post("/transfers").header("Idempotency-Key", key())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fromWalletId\":\"%s\",\"toWalletId\":\"%s\",\"amount\":200,\"currency\":\"INR\",\"note\":\" Lunch \"}"
+                                .formatted(alice, bob)))
+                .andExpect(jsonPath("$.note").value("Lunch")).andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(sent, "$.id");
+        mvc.perform(post("/transactions/{id}/reversal", id)).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.type").value("REVERSAL")).andExpect(jsonPath("$.reversesId").value(id));
+        mvc.perform(post("/transactions/{id}/reversal", id))
+                .andExpect(header().string("Idempotent-Replayed", "true"));
+        mvc.perform(post("/transactions/{id}/reversal", UUID.randomUUID())).andExpect(status().isNotFound());
+        mvc.perform(get("/wallets/{id}/entries", alice))
+                .andExpect(jsonPath("$[1].note").value("Lunch"))
+                .andExpect(jsonPath("$[1].counterparty").value("test"))
+                .andExpect(jsonPath("$[1].reversed").value(true))
+                .andExpect(jsonPath("$[2].type").value("DEPOSIT"))
+                .andExpect(jsonPath("$[2].counterparty").isEmpty());
+
+        close(alice).andExpect(status().is(422)).andExpect(jsonPath("$.code").value("WALLET_NOT_EMPTY"));
+        var key = key();
+        withdraw(alice, key, 501).andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("INSUFFICIENT_FUNDS"));
+        withdraw(alice, key, 500).andExpect(status().isCreated());
+        withdraw(alice, key, 500).andExpect(header().string("Idempotent-Replayed", "true"));
+        close(alice).andExpect(status().isOk()).andExpect(jsonPath("$.closedAt").isNotEmpty());
+        close(alice).andExpect(status().isOk());
+        deposit(alice, key(), 5).andExpect(status().is(422)).andExpect(jsonPath("$.code").value("WALLET_CLOSED"));
+        withdraw(alice, key, 500).andExpect(status().isCreated());
+    }
+
+    @Test
+    void listsWalletsAndPayments() throws Exception {
+        var older = wallet("INR");
+        var newer = wallet("INR");
+        mvc.perform(get("/wallets?limit=1")).andExpect(jsonPath("$[0].id").value(newer));
+        mvc.perform(get("/wallets?limit=1&before={id}", newer)).andExpect(jsonPath("$[0].id").value(older));
+
+        fund(older, 500);
+        deposit(newer, key(), 500);
+        mvc.perform(get("/payments")).andExpect(jsonPath("$.length()").value(2));
+        mvc.perform(get("/payments?status=PENDING")).andExpect(jsonPath("$[0].walletId").value(newer))
+                .andExpect(jsonPath("$.length()").value(1));
+        mvc.perform(get("/payments?walletId={id}", older)).andExpect(jsonPath("$[0].status").value("COMPLETED"))
+                .andExpect(jsonPath("$.length()").value(1));
+        mvc.perform(get("/payments?status=NOPE")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void anOverLimitAnswerSaysWhatTheLimitIs() throws Exception {
+        var alice = wallet("INR");
+        fund(alice, 6_000_000);
+        withdraw(alice, key(), 5_000_001).andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("PAYMENT_LIMIT"))
+                .andExpect(jsonPath("$.limit").value(5_000_000));
+    }
+
+    private ResultActions close(String wallet) throws Exception {
+        return mvc.perform(post("/wallets/{id}/close", wallet));
+    }
+
+    private ResultActions withdraw(String wallet, String key, long amount) throws Exception {
+        return mvc.perform(post("/wallets/{id}/withdrawals", wallet).header("Idempotency-Key", key)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"amount\":%d,\"currency\":\"INR\"}".formatted(amount)));
+    }
+
     private String wallet(String currency) throws Exception {
         var body = mvc.perform(post("/wallets").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"owner\":\"test\",\"currency\":\"%s\"}".formatted(currency)))

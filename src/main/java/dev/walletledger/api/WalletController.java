@@ -36,7 +36,12 @@ class WalletController {
 
     record Transfer(@NotNull UUID fromWalletId, @NotNull UUID toWalletId,
                     @NotNull @Positive @Max(ApiRules.MAX_AMOUNT) Long amount,
-                    @NotNull @Pattern(regexp = ApiRules.CURRENCY) String currency) {
+                    @NotNull @Pattern(regexp = ApiRules.CURRENCY) String currency,
+                    @Size(max = 140) String note) {
+    }
+
+    record Withdrawal(@NotNull @Positive @Max(ApiRules.MAX_AMOUNT) Long amount,
+                      @NotNull @Pattern(regexp = ApiRules.CURRENCY) String currency) {
     }
 
     private final WalletService wallets;
@@ -53,9 +58,20 @@ class WalletController {
         return wallets.create(request.owner(), request.currency());
     }
 
+    @GetMapping("/wallets")
+    List<Wallet> list(@RequestParam(required = false) UUID before,
+                      @RequestParam(defaultValue = "50") @Min(1) @Max(200) int limit) {
+        return wallets.list(before, limit);
+    }
+
     @GetMapping("/wallets/{id}")
     Wallet get(@PathVariable UUID id) {
         return wallets.get(id);
+    }
+
+    @PostMapping("/wallets/{id}/close")
+    Wallet close(@PathVariable UUID id) {
+        return wallets.close(id);
     }
 
     @GetMapping("/wallets/{id}/entries")
@@ -69,8 +85,25 @@ class WalletController {
     ResponseEntity<LedgerTransaction> transfer(
             @RequestHeader("Idempotency-Key") @Pattern(regexp = ApiRules.KEY) String key,
             @Valid @RequestBody Transfer request) {
-        var result = ledger.transfer(key, request.fromWalletId(), request.toWalletId(),
-                request.amount(), request.currency());
+        var note = request.note() == null || request.note().isBlank() ? null : request.note().strip();
+        return created(ledger.transfer(key, request.fromWalletId(), request.toWalletId(),
+                request.amount(), request.currency(), note));
+    }
+
+    @PostMapping("/wallets/{id}/withdrawals")
+    ResponseEntity<LedgerTransaction> withdraw(
+            @RequestHeader("Idempotency-Key") @Pattern(regexp = ApiRules.KEY) String key,
+            @PathVariable UUID id, @Valid @RequestBody Withdrawal request) {
+        return created(ledger.withdraw(key, id, request.amount(), request.currency()));
+    }
+
+    /** Needs no Idempotency-Key: a transfer can be reversed only once. */
+    @PostMapping("/transactions/{id}/reversal")
+    ResponseEntity<LedgerTransaction> reverse(@PathVariable UUID id) {
+        return created(ledger.reverse(id));
+    }
+
+    private static ResponseEntity<LedgerTransaction> created(LedgerService.Result result) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .header("Idempotent-Replayed", String.valueOf(result.replayed()))
                 .body(result.transaction());
