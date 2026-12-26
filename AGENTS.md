@@ -4,7 +4,7 @@ Java 27, Spring Boot 4.2, PostgreSQL, Flyway, plain SQL through `JdbcClient` (no
 
 ## Commands
 - Tests: `mvn test` (needs Docker; starts its own PostgreSQL and Kafka). CI runs the same command
-- Run: `docker compose up -d --wait`, then `mvn spring-boot:run`
+- Run: `./start.sh` (databases, app and fake bank on port 8080). Stop: `./stop.sh` (app first, then its containers; deletes nothing)
 
 ## Rules that keep the money right
 - Amounts are `long` minor units. Never use floating point.

@@ -37,8 +37,8 @@ flowchart LR
 Needs Docker and JDK 27, with `JAVA_HOME` pointing at that JDK.
 
 ```bash
-docker compose up -d --wait
-mvn spring-boot:run
+./start.sh
+./stop.sh     # stops the app, PostgreSQL and Kafka; keeps your data
 ```
 
 Then open <http://localhost:8080>. The API is at the same address, with a fake bank at `http://localhost:8090`. The fake bank only starts this way (the `local` profile). Anywhere else, set `BANK_URL`. In this profile the app answers only your own computer, because there is no sign-in.
