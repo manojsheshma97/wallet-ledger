@@ -5,6 +5,8 @@ Java 27, Spring Boot 4.2, PostgreSQL, Flyway, plain SQL through `JdbcClient` (no
 ## Commands
 - Tests: `mvn test` (needs Docker; starts its own PostgreSQL and Kafka). CI runs the same command
 - Run: `./start.sh` (databases, app and fake bank on port 8080). Stop: `./stop.sh` (app first, then its containers; deletes nothing)
+- Measure: `./bench/run.sh service` or `locking` (about two minutes each, app stopped, own databases). They write `static/measured-*.json`, which the Developer page reads. Never edit those numbers by hand; update the README table after `locking`
+- `docs/draw_architecture.py` draws `static/architecture*.svg`
 
 ## Rules that keep the money right
 - Amounts are `long` minor units. Never use floating point.

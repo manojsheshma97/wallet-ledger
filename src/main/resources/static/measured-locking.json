@@ -1,0 +1,5 @@
+{
+"measuredOn":"2026-12-26",
+"computer":"Apple M4, 10 cores",
+"locking":{"clients":16,"wallets":10,"ways":[{"id":"none","perSecond":1577,"slowest":937,"fastest":1969,"done":18001,"retries":0,"failed":0,"stopped":0,"wrongBalances":10},{"id":"for-update","perSecond":0,"slowest":0,"fastest":0,"done":12,"retries":5,"failed":0,"stopped":0,"wrongBalances":0},{"id":"any-order","perSecond":5,"slowest":5,"fastest":8,"done":114,"retries":7,"failed":0,"stopped":0,"wrongBalances":0},{"id":"serializable","perSecond":911,"slowest":350,"fastest":916,"done":8706,"retries":39341,"failed":0,"stopped":3,"wrongBalances":0},{"id":"used","perSecond":1256,"slowest":630,"fastest":1336,"done":12904,"retries":0,"failed":0,"stopped":0,"wrongBalances":0}]}
+}

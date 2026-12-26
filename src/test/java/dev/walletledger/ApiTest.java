@@ -187,6 +187,17 @@ class ApiTest extends IntegrationTest {
         return JsonPath.read(body, "$.id");
     }
 
+    @Test
+    void developerPageHasItsMeasurements() throws Exception {
+        for (var file : new String[] {"developer.html", "developer.js", "architecture.svg", "architecture-phone.svg"}) {
+            mvc.perform(get("/" + file)).andExpect(status().isOk());
+        }
+        mvc.perform(get("/measured-service.json")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.books.wrongBalances").value(0));
+        mvc.perform(get("/measured-locking.json")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.locking.ways[?(@.id == 'used')].wrongBalances").value(0));
+    }
+
     private void fund(String wallet, long amount) throws Exception {
         deposit(wallet, key(), amount).andExpect(status().isAccepted());
         workers.runDue();

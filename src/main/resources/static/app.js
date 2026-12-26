@@ -418,7 +418,7 @@ async function render(focus, refreshing = false) {
   }
   if (turn !== drawing) return;
   if (refreshNeeded) refreshSoon();
-  document.querySelectorAll('.bar a').forEach(tab => {
+  document.querySelectorAll('.bar [data-tab]').forEach(tab => {
     if ((tab.dataset.tab === 'deposits') === deposits) tab.setAttribute('aria-current', 'page');
     else tab.removeAttribute('aria-current');
   });

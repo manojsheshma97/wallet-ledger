@@ -10,27 +10,19 @@ Wallets backed by a double-entry ledger, with deposits collected through a bank 
 
 ## Design
 
-```mermaid
-flowchart LR
-    caller[Web page or API caller] --> api[API]
-    api -->|transfer, withdraw, undo| ledger[Ledger service]
-    api -->|start a deposit| payments[Payment service]
-    worker[Payment worker] -->|claim, then record the result| payments
-    worker -->|charge, through a circuit breaker| bank[Bank]
-    payments -->|credit once the bank approves| ledger
-    subgraph db [PostgreSQL]
-        books[(Accounts and entries)]
-        queue[(Payments)]
-        outbox[(Outbox)]
-    end
-    ledger --> books
-    ledger -->|same transaction| outbox
-    payments --> queue
-    payments -->|same transaction| outbox
-    outbox --> publisher[Outbox publisher]
-    publisher -->|one Kafka transaction per batch| kafka[[Kafka: wallet-events]]
-    kafka --> others[Other services]
-```
+![Architecture](src/main/resources/static/architecture.svg)
+
+The Developer page (<http://localhost:8080/developer.html>) shows the measurements below, and what happens when things fail.
+
+| Way to lock (16 callers, 10 wallets, PostgreSQL only) | Transfers a second | Wrong balances |
+| --- | --- | --- |
+| No lock | 1,577 | 10 of 10 |
+| `FOR NO KEY UPDATE` in id order (used) | 1,256 | none |
+| `SERIALIZABLE` with retries | 911 | none |
+| `FOR NO KEY UPDATE`, sender first | 5 | none |
+| `FOR UPDATE` in id order | under 1 | none |
+
+Measured on a busy laptop on 26 December 2026. To measure again, stop the app and run `./bench/run.sh locking` or `./bench/run.sh service`. They use their own databases.
 
 ## Run
 
@@ -89,18 +81,19 @@ A wallet can send up to 5000000 (50,000.00) at a time and 20000000 (200,000.00) 
 
 ## Payment states
 
-```mermaid
-stateDiagram-v2
-    [*] --> PENDING
-    PENDING --> PROCESSING: worker claims it
-    PROCESSING --> COMPLETED: bank approved, wallet credited
-    PROCESSING --> FAILED: bank declined
-    PROCESSING --> PENDING: no clear answer, retry later
-    PROCESSING --> NEEDS_REVIEW: out of retries
-    NEEDS_REVIEW --> PENDING: manual retry
-    COMPLETED --> [*]
-    FAILED --> [*]
-```
+![Architecture](src/main/resources/static/architecture.svg)
+
+The Developer page (<http://localhost:8080/developer.html>) shows the measurements below, and what happens when things fail.
+
+| Way to lock (16 callers, 10 wallets, PostgreSQL only) | Transfers a second | Wrong balances |
+| --- | --- | --- |
+| No lock | 1,577 | 10 of 10 |
+| `FOR NO KEY UPDATE` in id order (used) | 1,256 | none |
+| `SERIALIZABLE` with retries | 911 | none |
+| `FOR NO KEY UPDATE`, sender first | 5 | none |
+| `FOR UPDATE` in id order | under 1 | none |
+
+Measured on a busy laptop on 26 December 2026. To measure again, stop the app and run `./bench/run.sh locking` or `./bench/run.sh service`. They use their own databases.
 
 PostgreSQL refuses any other change of state.
 

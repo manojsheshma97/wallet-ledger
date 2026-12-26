@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Wallet: Developer</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="app.css">
+<script src="developer.js" type="module"></script>
+</head>
+<body>
+<header class="bar">
+  <nav aria-label="Main">
+    <a href="./#/">Wallets</a>
+    <a href="./#/deposits">Deposits</a>
+    <a href="developer.html" aria-current="page">Developer</a>
+  </nav>
+</header>
+<main class="dev">
+<h1>How it works</h1>
+<p class="mute">A wallet service that keeps the money right when requests repeat, collide or fail half-way.</p>
+<p class="error" id="error" role="alert" hidden>The measurements could not be loaded. Check that the app is still running.</p>
+<div class="tiles" id="tiles"></div>
+
+<section id="compare">
+  <h2>Ways to lock, compared</h2>
+  <div class="card"><ul class="bars" id="bars"></ul></div>
+  <p class="foot" id="bars-note"></p>
+  <div class="card scroll" id="ways" tabindex="0" role="region" aria-label="Ways to lock" style="margin-top:20px"></div>
+  <p class="foot" id="ways-note"></p>
+</section>
+
+<section id="architecture">
+  <h2>Architecture</h2>
+  <picture class="diagram">
+    <source media="(max-width: 700px)" srcset="architecture-phone.svg">
+    <img src="architecture.svg" alt="A request goes through the API to the ledger service, which changes balances, history and events in one PostgreSQL transaction. A worker collects deposits from the bank through a circuit breaker. A publisher sends saved events to Kafka.">
+  </picture>
+</section>
+
+<section id="failures">
+  <h2>When things go wrong</h2>
+  <div class="card scroll words" id="broken" tabindex="0" role="region" aria-label="Failures tested"></div>
+  <p class="foot">Each one was done to the running service, not simulated on paper.</p>
+</section>
+
+<h2>More detail</h2>
+<div class="card">
+  <details id="speed"><summary>Speed</summary><div class="scroll" id="loads" tabindex="0" role="region" aria-label="Speed"></div><p class="foot" id="loads-note"></p></details>
+  <details id="choices"><summary>Why it is built this way</summary>
+    <div class="scroll words" tabindex="0" role="region" aria-label="Design choices"><table>
+      <thead><tr><th scope="col">Choice</th><th scope="col">Why</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Two entries for every move</th><td>What leaves one account enters another, so the books always add up to zero. The database refuses anything else, and refuses to change history.</td></tr>
+        <tr><th scope="row"><a href="https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/">A key with every request</a></th><td>A caller that got no answer can safely ask again. The key and the money are saved in one transaction.</td></tr>
+        <tr><th scope="row"><a href="https://www.postgresql.org/docs/15/explicit-locking.html">The lighter row lock, in id order</a></th><td>Opposite transfers cannot block each other forever, and the lock does not clash with foreign keys.</td></tr>
+        <tr><th scope="row">No answer is not a failure</th><td>The bank may have taken the money before its reply was lost, so the deposit is tried again with the same id.</td></tr>
+        <tr><th scope="row"><a href="https://microservices.io/patterns/data/transactional-outbox.html">Events saved with the money</a></th><td>Kafka can be down without stopping payments, and no event is lost.</td></tr>
+      </tbody></table></div>
+  </details>
+  <details id="measured"><summary>How it was measured</summary><ol>
+    <li>The service, PostgreSQL, Kafka and the test client all ran on one laptop that was also doing other work, so the speeds are low estimates, not limits.</li>
+    <li>Every speed was measured three times, taking turns. The middle result is shown.</li>
+    <li>Each client sends its next transfer as soon as the last one is answered.</li>
+    <li>The locking test runs the same inserts and updates as the service directly in PostgreSQL, without limits and events.</li>
+    <li>Afterwards every balance is compared with the sum of its history.</li></ol></details>
+  <details id="running"><summary>Running it</summary><pre tabindex="0">./start.sh
+./stop.sh
+
+mvn test
+./bench/run.sh service
+./bench/run.sh locking</pre></details>
+  <details id="limits"><summary>What it does not do</summary><p>There is no sign-in, so it only answers its own computer. The bank is a pretend one, and a withdrawal is recorded but not paid out. Deposits are collected one at a time. It has not been run on several servers.</p></details>
+</div>
+</main>
+</body>
+</html>
